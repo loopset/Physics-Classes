@@ -50,6 +50,8 @@ private:
     std::map<int, std::shared_ptr<TF1>> fGaussians {};
     std::map<int, std::shared_ptr<TF1>> fBWs {};
     std::map<int, std::shared_ptr<TF1Convolution>> fConvObjs;
+    std::map<int, std::shared_ptr<std::array<double, 3>>> fLastConvPars {}; // To avoid computing convolution if
+                                                                            // parameters are the same as last iteration
     // Number of points to compute convolution (integral) for each value of Ex
     int fNConvolutionPoints {};
     // Configuration options
@@ -82,6 +84,8 @@ public:
         ret->SetBWs(fBWs);
         ret->SetGaussians(fGaussians);
         ret->SetConvObjs(fConvObjs);
+        ret->SetNConvolutionPoints(fNConvolutionPoints);
+        ret->SetLastConvPars(fLastConvPars);
         return ret;
     };
     bool HasGradient() const override { return false; }
@@ -111,6 +115,12 @@ public:
     const std::map<int, std::shared_ptr<TF1Convolution>>& GetConvObjs() const { return fConvObjs; }
     // Function to evaluate manual convolution with Gaussian
     void TriggerConvolution(const double* p, double xMin, double xMax);
+
+    // Setters and Getters for convolution points and pars
+    void SetNConvolutionPoints(int n) { fNConvolutionPoints = n; }
+    int GetNConvolutionPoints() const { return fNConvolutionPoints; }
+    void SetLastConvPars(const std::map<int, std::shared_ptr<std::array<double, 3>>>& m) { fLastConvPars = m; }
+    const std::map<int, std::shared_ptr<std::array<double, 3>>>& GetLastConvPars() const { return fLastConvPars; }
 
 private:
     void InitSplines();

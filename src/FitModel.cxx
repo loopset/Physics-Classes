@@ -235,31 +235,37 @@ Fitters::Model::GammaFunc Fitters::Model::InitLambda(int l, double s, double mu,
     // parameter)
     std::function<double(double, double)> penetrability;
     double hbar {197.3269804}; // MeV*fm
+    const double k {2. * mu * R * R / (hbar * hbar)};
     // x = Ex, mean = Er, s = separation energy, mu = reduced mass, R = channel radius
     if(l == 0)
     {
         // x - s = Ed = decay energy, mean = resonance energy
-        penetrability = [hbar, s](double x, double mean) { return std::pow((x - s) / mean, 0.5); };
+        penetrability = [s](double x, double mean)
+        {
+            double ed {x - s}, er {mean - s};
+            return (ed > 0 && er > 1e-6) ? std::sqrt(ed / er) : 0.0;
+        };
     }
-
     else if(l == 1)
     {
-        penetrability = [hbar, s, mu, R](double x, double mean)
+        penetrability = [s, k](double x, double mean)
         {
-            return std::pow((x - s) / mean, 1.5) * (2 * (x - s) / (mean + (x - s))) *
-                   (1. + (2. * mu * mean * R * R) / (hbar * hbar)) / (1. + (2. * mu * (x - s) * R * R) / (hbar * hbar));
+            double ed {x - s}, er {mean - s};
+            if(ed <= 0 || er <= 1e-6)
+                return 0.0;
+            return std::pow(ed / er, 1.5) * (2 * ed / (er + ed)) * (1. + k * er) / (1. + k * ed);
         };
     }
 
     else if(l == 2)
     {
-        penetrability = [hbar, s, mu, R](double x, double mean)
+        penetrability = [s, k](double x, double mean)
         {
-            return std::pow((x - s) / mean, 2.5) * (2 * (x - s) / (mean + (x - s))) *
-                   (9. + (6. * mu * mean * R * R) / (hbar * hbar) +
-                    std::pow((2. * mu * mean * R * R) / (hbar * hbar), 2)) /
-                   (9. + (6. * mu * (x - s) * R * R) / (hbar * hbar) +
-                    std::pow((2. * mu * (x - s) * R * R) / (hbar * hbar), 2));
+            double ed {x - s}, er {mean - s};
+            if(ed <= 0 || er <= 1e-6)
+                return 0.0;
+            return std::pow(ed / er, 2.5) * (2 * ed / (er + ed)) * (9. + 3. * k * er + std::pow(k * er, 2)) /
+                   (9. + 3. * k * ed + std::pow(k * ed, 2));
         };
     }
     else
@@ -328,9 +334,18 @@ void Fitters::Model::InitOrUpdateConvolution(int vIdx, double mean, double sigma
         fConvObjs[vIdx]->SetRange(xMin, xMax);
         if(fNConvolutionPoints > 0)
             fConvObjs[vIdx]->SetNofPointsFFT(fNConvolutionPoints);
+        // Convolution just creared: invalidate last parameters to force SetParameters below
+        fLastConvPars[vIdx] = std::make_shared<std::array<double, 3>>(std::array<double, 3> {NAN, NAN, NAN});
     }
-    // Update parameters: [0]=mean, [1]=Gamma0, [2]=sigma
-    fConvObjs[vIdx]->SetParameters(mean, Gamma0, sigma);
+    if(!fLastConvPars.count(vIdx)) // safeguard in case fLastConvPars was not initialized for this vIdxint n
+        fLastConvPars[vIdx] = std::make_shared<std::array<double, 3>>(std::array<double, 3> {NAN, NAN, NAN});
+
+    auto& last {*fLastConvPars.at(vIdx)};
+    if(last[0] != mean || last[1] != Gamma0 || last[2] != sigma)
+    {
+        fConvObjs[vIdx]->SetParameters(mean, Gamma0, sigma);
+        last = {mean, Gamma0, sigma};
+    }
 }
 
 // Simplified ComputeConvolutionSplines - now uses cached TF1s directly
