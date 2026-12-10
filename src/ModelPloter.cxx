@@ -7,6 +7,7 @@
 #include "ModelPlotter.h"
 #include "PhysSM.h"
 
+#include <cmath>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -136,11 +137,13 @@ void PlotUtils::ModelPointers::Draw()
 
 //////////////////////////////////////////////////////////////////////
 
-PlotUtils::ModelPlotter::ModelPlotter(double ymin, double ymax, int nmodels, const std::string& title) : fYRange({ymin, ymax}), fNModels(nmodels)
+PlotUtils::ModelPlotter::ModelPlotter(double ymin, double ymax, int nmodels, const std::string& title)
+    : fYRange({ymin, ymax}),
+      fNModels(nmodels)
 {
     // Init histogram
-    fHist = new TH2I("hmodel", title.c_str(), fNModels, 0, (fInitialGap + fWidth) + (fNModels - 1) * (fGap + fWidth), 100,
-                     fYRange.first, fYRange.second);
+    fHist = new TH2I("hmodel", title.c_str(), fNModels, 0, (fInitialGap + fWidth) + (fNModels - 1) * (fGap + fWidth),
+                     100, fYRange.first, fYRange.second);
     std::cout << "Xfinal: " << (fInitialGap + fWidth) + (fNModels - 1) * (fGap + fWidth) << '\n';
     // Hide stats
     fHist->SetStats(false);
