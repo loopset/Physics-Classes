@@ -44,7 +44,10 @@ Angular::Comparator::Comparator(const std::string& name, TGraphErrors* exp) : fN
 void Angular::Comparator::Add(const std::string& name, const std::string& file, int lc, int ls, int lw)
 {
     // Read any two column part of a text file
-    fTheo[name] = ReadFile(file);
+    fRawTheo[name] = new TGraphErrors {file.c_str(), "%lg %lg"};
+    fRawTheo[name]->SetTitle(name.c_str());
+    // Process it to have the same binning as the experimental graph
+    fTheo[name] = ProcessTheo(fRawTheo[name]);
     // Set title
     fTheo[name]->SetTitle(name.c_str());
     // And add key
@@ -57,18 +60,16 @@ void Angular::Comparator::Replace(const std::string& name, TGraphErrors* gnew)
 {
     if(fTheo.count(name))
         delete fTheo[name];
+    if(fRawTheo.count(name))
+        delete fRawTheo[name];
     // Clone to avoid modifications of passed graph
-    auto* clone {(TGraphErrors*)gnew->Clone()};
-    fTheo[name] = ProcessTheo(clone);
-    // And delete clone once processed
-    delete clone;
-    // Set title
+    fRawTheo[name] = (TGraphErrors*)gnew->Clone();
+    fRawTheo[name]->SetTitle(name.c_str());
+    fTheo[name] = ProcessTheo(fRawTheo[name]);
     fTheo[name]->SetTitle(name.c_str());
-    // And add key in case is was not there
     auto it {std::find(fKeys.begin(), fKeys.end(), name)};
     if(it == fKeys.end())
         fKeys.push_back(name);
-    // And default line styles
     if(!fStyles.count(name))
         fStyles[name] = {-1, 1, 3};
 }
@@ -86,39 +87,32 @@ TGraphErrors* Angular::Comparator::ProcessTheo(TGraphErrors* theo)
     // INFO: 24/01/2025. Theoretical graph is preprocessed
     //  so as it has the same binning as the experimental
     //  and the bin content is the INTEGRAL in that bin width averaged by its width
+    // INFO: 11/12/2026. Now supports different binning along the hteoretical graph,
+    // getting the binWidth from the error in the X axis. Now it is weighted by the
+    //  solid angle element and not the bin width (integral only in theta, in phi
+    // would be canceled the numerator and denominator)
 
-    // Read the content
-    // Convert x axis to rad
-    theo->Scale(TMath::DegToRad(), "x");
+    // Read the content into spline to not recreate every Eval call with the "S" option
+    TSpline3 spline {"spline", (TGraph*)theo};
     // Build function to integrate in bin!
-    TF1 func {"func", [&](double* x, double* p) { return theo->Eval(x[0], nullptr, "S"); }, 0, TMath::TwoPi(), 0};
-    // Minimum and maximum for theoretical graph
-    auto tMin {theo->GetPointX(0)};
-    auto tMax {theo->GetPointX(theo->GetN() - 1)};
-    // Min and max of experimental xs in rad units
-    auto eMin {fExp->GetPointX(0) * TMath::DegToRad()};
-    auto eMax {fExp->GetPointX(fExp->GetN() - 1) * TMath::DegToRad()};
-    double eBW {};
-    if(fExp->GetN() > 1)
-        eBW = (fExp->GetPointX(1) - fExp->GetPointX(0));
-    else
-        eBW = 1;
-    eBW *= TMath::DegToRad();
-    // Get starting bin centre
-    double start {};
-    for(double x = eMin; x > tMin; x -= eBW)
-        start = x;
-    // And create theoretical graph with the same binning!
+    TF1 func {"func", [&](double* x, double* p) { return spline.Eval(x[0]) * TMath::Sin(x[0] * TMath::DegToRad()); }, 0,
+              180, 0};
     auto* ret {new TGraphErrors};
-    for(double x = start; x < tMax; x += eBW)
+    for(int p = 0; p < fExp->GetN(); p++)
     {
-        auto low {x - eBW / 2};
-        auto up {x + eBW / 2};
-        auto integral {func.Integral(low, up)};
-        ret->AddPoint(x, integral / eBW);
+        // Get point from fExp, this avoids problems with different binning or holes in the experimental graph
+        auto x {fExp->GetPointX(p)};
+        // Now integration interval comes from error in X axis that refers to bin width
+        auto hw {fExp->GetErrorX(p)}; // hw = bin width / 2
+        if(hw <= 0)
+            throw std::runtime_error("Comparator::ProcessTheo(): experimental point without bin width in EX");
+        auto low {x - hw};
+        auto up {x + hw};
+        // Int sin(t) dt en [low, up], con t en grados en la integral de arriba
+        auto norm {(TMath::Cos(low * TMath::DegToRad()) - TMath::Cos(up * TMath::DegToRad())) * TMath::RadToDeg()};
+        ret->AddPoint(x, func.Integral(low, up) / norm);
+        ret->SetPointError(ret->GetN() - 1, hw, 0); // misma anchura que el experimental (la usa DoIntegral)
     }
-    // And convert back X axis to deg units
-    ret->Scale(TMath::RadToDeg(), "x");
     return ret;
 }
 
@@ -160,9 +154,9 @@ void Angular::Comparator::Fit(double xmin, double xmax)
         func->SetParameters(1);
         func->SetParName(0, "SF");
         // And fit exp to theo!
-        auto res {fExp->Fit(func.get(), "RSQN", "", xmin, xmax)};
+        auto res {fExp->Fit(func.get(), "RSQN EX0", "", xmin, xmax)};
         // Add fit graph
-        fFit[name] = GetFitGraph(gt, func.get());
+        fFit[name] = GetFitGraph(fRawTheo[name], func.get());
         fFit[name]->SetTitle(gt->GetTitle());
         // And store results in map
         fRes[name] = TFitResult(*res.Get());
@@ -211,10 +205,14 @@ Angular::Comparator::Draw(const TString& title, bool logy, bool withSF, double o
     // 1-> Add experimental
     if(fExp->GetN())
     {
-        fExp->SetMarkerStyle(25);
-        fExp->SetLineWidth(2);
-        leg->AddEntry(fExp, "Exp", "pe");
-        fMulti->Add(fExp, "p");
+        auto* gdraw {(TGraphErrors*)fExp->Clone()};
+        // Set the error on the x-axis to 0 to plot it
+        for(int p = 0; p < gdraw->GetN(); p++)
+            gdraw->SetPointError(p, 0, gdraw->GetErrorY(p));
+        gdraw->SetMarkerStyle(25);
+        gdraw->SetLineWidth(2);
+        leg->AddEntry(gdraw, "Exp", "pe");
+        fMulti->Add(gdraw, "p");
     }
     // 2-> Add all fitted
     // In case nothing was fitted, add theoretical lines
@@ -225,7 +223,7 @@ Angular::Comparator::Draw(const TString& title, bool logy, bool withSF, double o
         TGraphErrors* g {};
         if(isTheo)
         {
-            g = fTheo[name];
+            g = fRawTheo[name];
             withSF = false;
         }
         else
@@ -309,7 +307,7 @@ TCanvas* Angular::Comparator::DrawTheo()
     // Add graphs
     for(const auto& name : fKeys)
     {
-        auto& g {fTheo[name]};
+        auto& g {fRawTheo[name]};
         // Set styles!
         auto [lc, ls, lw] {fStyles[name]};
         if(lc != -1)
@@ -333,6 +331,9 @@ TCanvas* Angular::Comparator::DrawTheo()
     return c;
 }
 
+// Compute efficiency from quotient of experimental and theoretical cross-sections. Not yet fixed with the binWidths for
+// changing binning in the theoretical graph. For fixin it is needed to modify
+// AnfFitter::GetIgCountsGraph/GetSumCountsGraph to return the binWidth in the X error.
 TCanvas* Angular::Comparator::ScaleToExp(const std::string& model, PhysUtils::Experiment* exp, TGraphErrors* gcounts,
                                          TEfficiency* teff, double SF)
 {
@@ -558,29 +559,13 @@ std::pair<double, double> Angular::Comparator::IntegralExp()
 double Angular::Comparator::IntegralModel(const std::string& model)
 {
     if(fTheo.count(model))
-    {
-        // Calculate integration limits based on exp data
-        double xmin {-11};
-        double xmax {-11};
-        if(fExp)
-        {
-            auto bw {fExp->GetPointX(1) - fExp->GetPointX(0)};
-            bw /= 2;
-            xmin = fExp->GetPointX(0) - bw;
-            xmax = fExp->GetPointX(fExp->GetN() - 1) + bw;
-        }
-        return DoIntegral(fTheo[model], xmin, xmax).first;
-    }
+        return DoIntegral(fTheo[model]).first;
     else
         return -11.;
 }
 
 std::pair<double, double> Angular::Comparator::DoIntegral(TGraphErrors* g, double xmin, double xmax)
 {
-    // Get bin width
-    double bw {1}; // degree
-    if(g->GetN() > 1)
-        bw = g->GetX()[1] - g->GetX()[0];
     // Integrate by sum of points, including the element of solid angle dOmega = sinTheta dTheta dPhi
     // But since we have discrete points with constant binning, = 2Pi * BinWidth * Sum(y_i sinTheta_i)
     // We assume that X points are BIN CENTRES
@@ -588,21 +573,19 @@ std::pair<double, double> Angular::Comparator::DoIntegral(TGraphErrors* g, doubl
     double uncertainty {};
     for(int p = 0; p < g->GetN(); p++)
     {
-        auto thetacm {g->GetPointX(p)};
-        auto dsdomega {g->GetPointY(p)};
-        auto uy {g->GetErrorY(p)};
-        // Apply integration limits
-        if(xmin != -11 && thetacm < xmin)
+        auto theta {g->GetPointX(p)};
+        auto hw {g->GetErrorX(p)};
+        if(xmin != -11 && theta < xmin)
             continue;
-        if(xmax != -11 && thetacm > xmax)
+        if(xmax != -11 && theta > xmax)
             continue;
         // Common factor to both nominal value and uncertainty
-        auto factor {TMath::TwoPi() * (bw * TMath::DegToRad()) * TMath::Sin(thetacm * TMath::DegToRad())};
-        integral += factor * dsdomega;
-        uncertainty += TMath::Power(factor * g->GetErrorY(p), 2);
+        auto dOmega {TMath::TwoPi() *
+                     (TMath::Cos((theta - hw) * TMath::DegToRad()) - TMath::Cos((theta + hw) * TMath::DegToRad()))};
+        integral += dOmega * g->GetPointY(p);
+        uncertainty += TMath::Power(dOmega * g->GetErrorY(p), 2);
     }
-    uncertainty = TMath::Sqrt(uncertainty);
-    return {integral, uncertainty};
+    return {integral, TMath::Sqrt(uncertainty)};
 }
 
 void Angular::Comparator::DoSFfromIntegral()

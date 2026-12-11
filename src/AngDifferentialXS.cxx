@@ -67,9 +67,10 @@ void Angular::DifferentialXS::Do(const std::vector<double>& N, const std::string
         xs *= 1e27;
         // Fill graph
         fXS[peak]->SetPoint(fXS[peak]->GetN(), thetaCM, xs);
-        // With uncertainty
+        // With uncertainty in y for cross section and in x for bin width
+        auto halfWidth {(fIvs->GetUp(iv) - fIvs->GetLow(iv)) / 2};
         auto unc {Uncertainty(peak, N[iv], fExp->GetNt(), fExp->GetNb(), Omega, eps, thetaCM)};
-        fXS[peak]->SetPointError(fXS[peak]->GetN() - 1, 0, unc);
+        fXS[peak]->SetPointError(fXS[peak]->GetN() - 1, halfWidth, unc);
     }
 }
 
@@ -116,9 +117,13 @@ TCanvas* Angular::DifferentialXS::Draw(const TString& title) const
     for(const auto& [name, g] : fXS)
     {
         c->cd(idx);
-        g->SetLineWidth(2);
-        g->SetMarkerStyle(25);
-        g->Draw("ap pmc plc");
+        auto* gdraw {(TGraphErrors*)g->Clone()};
+        // Set x error to 0 to draw it
+        for(int p = 0; p < gdraw->GetN(); p++)
+            gdraw->SetPointError(p, 0, gdraw->GetErrorY(p));
+        gdraw->SetLineWidth(2);
+        gdraw->SetMarkerStyle(25);
+        gdraw->Draw("ap pmc plc");
         idx++;
     }
     return c;

@@ -26,6 +26,7 @@ private:
     // Vector to hold keys (so they are plotted in the order given by Add())
     std::vector<std::string> fKeys {};
     std::unordered_map<std::string, TGraphErrors*> fTheo {};
+    std::unordered_map<std::string, TGraphErrors*> fRawTheo {};
     // Graph fit results from fit
     std::unordered_map<std::string, TGraphErrors*> fFit {};
     // Fit results, containing SF
