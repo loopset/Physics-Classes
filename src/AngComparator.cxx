@@ -331,9 +331,7 @@ TCanvas* Angular::Comparator::DrawTheo()
     return c;
 }
 
-// Compute efficiency from quotient of experimental and theoretical cross-sections. Not yet fixed with the binWidths for
-// changing binning in the theoretical graph. For fixin it is needed to modify
-// AnfFitter::GetIgCountsGraph/GetSumCountsGraph to return the binWidth in the X error.
+// Compute efficiency from quotient of experimental and theoretical cross-sections.
 TCanvas* Angular::Comparator::ScaleToExp(const std::string& model, PhysUtils::Experiment* exp, TGraphErrors* gcounts,
                                          TEfficiency* teff, double SF)
 {
@@ -353,20 +351,36 @@ TCanvas* Angular::Comparator::ScaleToExp(const std::string& model, PhysUtils::Ex
             uTheoSF = GetuSF(model);
         }
     }
-    // Compute binning
-    double bwidth {gcounts->GetPointX(1) - gcounts->GetPointX(0)}; // deg
     auto* gEff {new TGraphErrors};
     gEff->SetTitle("Computed");
+    // fTheo[model] has a point per each experimental point: Y = theoretical value averaged in the bin, EX = half-width
+    auto* gt {fTheo[model]};
 
     // And manually set contents
     for(int p = 0; p < gcounts->GetN(); p++)
     {
         auto theta {gcounts->GetPointX(p)};
-        auto thetaMin {theta - bwidth / 2};
-        auto thetaMax {theta + bwidth / 2};
+        // Search for the corresponding point in fTheo (in case of missing point in experimental graph)
+        int ip {-1};
+        for(int q = 0; q < gt->GetN(); q++)
+        {
+            if(std::abs(gt->GetPointX(q) - theta) < 1e-6)
+            {
+                ip = q;
+                break;
+            }
+        }
+        if(ip == -1)
+        {
+            std::cout << "Comparator::ScaleToExp(): no theory for theta = " << theta << ", skipping point" << '\n';
+            continue;
+        }
+        auto hw {gt->GetErrorX(ip)};
+        auto xstheo {gt->GetPointY(ip)};
+        auto thetaMin {theta - hw};
+        auto thetaMax {theta + hw};
         auto Omega {TMath::TwoPi() *
                     (TMath::Cos(thetaMin * TMath::DegToRad()) - TMath::Cos(thetaMax * TMath::DegToRad()))};
-        auto xstheo {fTheo[model]->Eval(theta)};
         auto N {gcounts->GetPointY(p)};
         auto denom {exp->GetNb() * exp->GetNt() * theoSF * xstheo * Omega};
         auto eff {N / denom};
@@ -380,9 +394,10 @@ TCanvas* Angular::Comparator::ScaleToExp(const std::string& model, PhysUtils::Ex
         auto ueff {TMath::Sqrt(coeffN * coeffN * uN * uN + coeffNb * coeffNb * uNb * uNb +
                                coeffSF * coeffSF * uTheoSF * uTheoSF)};
         ueff *= 1e27;
-        // Fill
-        gEff->SetPoint(p, theta, eff);
-        gEff->SetPointError(p, 0, ueff);
+        // Fill (with skipped points: index not necessarily equal to p)
+        auto idx {gEff->GetN()};
+        gEff->SetPoint(idx, theta, eff);
+        gEff->SetPointError(idx, 0, ueff);
     }
 
     // Draw
