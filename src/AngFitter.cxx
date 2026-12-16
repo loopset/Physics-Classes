@@ -198,7 +198,22 @@ void Angular::Fitter::ConfigRunner(int iv, Fitters::Runner& runner)
             f.Config().ParSettings(p).Release();
             f.Config().ParSettings(p).SetLimits(TMath::Max(0., value - fFreeGammaRange), value + fFreeGammaRange);
         }
-
+        // If requested, relax lower bound of amplitude (global fit bound may not hold in all ivs)
+        if(fAllowFreeAmp && str.Contains("_Amp") &&
+           !str.Contains("ps")) // Exclude ps and not use continue to not skip PSFixAmp
+        {
+            if(fWhichFreeAmp.empty() ||
+               std::find(fWhichFreeAmp.begin(), fWhichFreeAmp.end(), funcIdx) != fWhichFreeAmp.end())
+            {
+                double min {};
+                double max {};
+                bool isBound {fGlobalFit.ParameterBounds(p, min, max)};
+                if(isBound && std::isfinite(max))
+                    f.Config().ParSettings(p).SetLimits(fFreeAmpMin, max); 
+                else
+                    f.Config().ParSettings(p).SetLowerLimit(fFreeAmpMin);
+            }
+        }
         // If requested, fix amplitude for PS in this interval
         if(str.Contains("ps") && str.Contains("_Amp"))
         {

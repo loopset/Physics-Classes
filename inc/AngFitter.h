@@ -62,6 +62,11 @@ private:
     bool fAllowFreeGamma {};
     double fFreeGammaRange {0.4}; // MeV
     WhichFree fWhichFreeGamma {};
+    // Specify to relax Amplitude parameters of peaks that were imposed a minimum value in the global fit (interesting
+    // in some cases)
+    bool fAllowFreeAmp {};
+    WhichFree fWhichFreeAmp {}; // For which states relax amp lower bound. If empty, for all!
+    double fFreeAmpMin {0};     // New lower bound for amp
     // Ignore PSs in fit by intervals
     // (it is interesing in some cases)
     bool fIgnorePS {false};
@@ -100,7 +105,14 @@ public:
         fAllowFreeGamma = allow;
         fWhichFreeGamma = which;
     }
-    void SetGreeGammaRange(double range) { fFreeGammaRange = range; }
+    void SetFreeGammaRange(double range) { fFreeGammaRange = range; }
+    // Free amp settings
+    void SetAllowFreeAmp(bool allow, const WhichFree& which = {})
+    {
+        fAllowFreeAmp = allow;
+        fWhichFreeAmp = which;
+    }
+    void SetFreeAmpMin(double min) { fFreeAmpMin = min; }
     // PS settings
     void SetIgnorePS(bool ignore) { fIgnorePS = ignore; }
     void SetFixAmpPS(int ips, const std::vector<double>& vals) { fPSFixAmps[ips] = vals; }
