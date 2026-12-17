@@ -201,6 +201,25 @@ double Fitters::Model::EvalWithPacks(double x, ParPack& gaus, ParPack& voigt, Pa
     return ret;
 }
 
+double Fitters::Model::EvalGaussShape(int g, double x, const double* p) const
+{
+    int off {g * fNParGauss};
+    return TMath::Gaus(x, p[off + 1], p[off + 2]); // model order: gaus, voigt, ps, cte
+}
+
+double Fitters::Model::EvalVoigtShape(int v, double x, const double* p) const
+{
+    if(fGammaFuncs.count(v))
+    {
+        if(!fConvObjs.count(v))
+            throw std::runtime_error("Model::EvalVoigtShape(): gamma function exists for this Voigt but no "
+                                     "convolution found. Call TriggerConvolution before.");
+        return (*fConvObjs.at(v))(&x, nullptr); // nullptr to use same pars as before
+    }
+    int off {fNGauss * fNParGauss + v * fNParVoigt}; // model order: gaus, voigt, ps, cte
+    return TMath::Voigt(x - p[off + 1], p[off + 2], p[off + 3]);
+}
+
 double Fitters::Model::DoEvalPar(const double* xx, const double* p) const
 {
     double x {xx[0]};

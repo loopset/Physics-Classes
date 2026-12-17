@@ -103,6 +103,16 @@ public:
 
     void Print() const;
 
+    // Getters of number of functions
+    int GetNGauss() const { return fNGauss; }
+    int GetNVoigt() const { return fNVoigt; }
+    int GetNPS() const { return fNPS; }
+    bool GetCte() const { return fCte; }
+    // Unit-amplitude shape of a single component (p = full parameter array)
+    // For voigts with gamma func, TriggerConvolution must have been called before
+    double EvalGaussShape(int g, double x, const double* p) const;
+    double EvalVoigtShape(int v, double x, const double* p) const;
+
     // Add option to have penetrabilities
     void AddBWL(int vIdx, int l, double s, double mu, double R);
     void SetGammaFuncs(const std::map<int, GammaFunc>& funcs) { fGammaFuncs = funcs; }

@@ -8,6 +8,7 @@
 #include "FitModel.h"
 
 #include <memory>
+#include <vector>
 
 namespace Fitters
 {
@@ -27,6 +28,22 @@ private:
     // Use log-likelihood instead of chi2 for minimization goal
     // Managed through global variable. Default is false
     bool fUseLogLikelihood {Fitters::GetIsLogL()};
+    // Cache of bin-averaged unit-amplitude shapes per component (only with fUseDivisions)
+    // Each shape is recomputed only when its shape parameters (mean, sigma, gamma) change
+    struct Component
+    {
+        char type {};              // 'g' (gaus), 'v' (voigt) or 'p' (phase space)
+        int idx {};                // index within its type
+        int ampIdx {};             // index of amplitude in full parameter array
+        int shapeIdx {};           // index of first shape parameter in full parameter array
+        int nShape {};             // number of shape parameters (0 for phase space)
+        std::vector<double> shape; // bin-averaged shape, size = number of bins
+        std::vector<double> last;  // shape parameters used to compute current shape
+        bool valid {false};
+    };
+    mutable std::vector<Component> fComps {}; // mutable because we want to cache shapes even in const methods (DoEval)
+    mutable std::vector<double> fYFit {};
+    bool fUseCache {true};
 
 public:
     Objective() = default;
@@ -48,11 +65,17 @@ public:
     bool GetUseIntegral() const { return fUseIntegral; }
     bool GetUseDivisions() const { return fUseDivisions; }
     int GetNdiv() const { return fNdiv; }
+    bool GetUseCache() const { return fUseCache; }
 
     // Setters
     void SetUseIntegral(bool use) { fUseIntegral = use; }
     void SetUseDivisions(bool use) { fUseDivisions = use; }
-    void SetNdiv(int div) { fNdiv = div; }
+    void SetNdiv(int div)
+    {
+        fNdiv = div;
+        fComps.clear(); // invalidate cache
+    }
+    void SetUseCache(bool use) { fUseCache = use; }
 
     // Others
     void Print() const;
@@ -66,6 +89,9 @@ private:
     double DoEvalWithIntegral(int i, const double* p) const;
     double DoEvalWithDivisions(double x, const double* p) const;
     double DoEvalSigma(double nexp, double nfit) const;
+    // Cache helpers
+    void InitCache() const;
+    void UpdateYFit(const double* p) const;
 };
 } // namespace Fitters
 
