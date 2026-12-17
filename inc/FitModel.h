@@ -23,7 +23,9 @@ class Model : public ROOT::Math::IParametricFunctionMultiDimTempl<double>
 public:
     typedef std::vector<std::vector<double>> ParPack;
     typedef std::vector<ParPack> ParVec;
-    using GammaFunc = std::function<double(double, double, double)>;
+    // Breit-Wigner with energy-dependent width: (x, mean, Gamma0, h)
+    // h = cell width of the FFT grid of the convolution. h <= 0 -> plain evaluation at x
+    using GammaFunc = std::function<double(double, double, double, double)>;
 
 private:
     // PS data (by copied histograms)

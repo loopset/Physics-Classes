@@ -8,6 +8,8 @@
 
 #include "PhysColors.h"
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <ios>
 #include <iostream>
@@ -293,12 +295,26 @@ Fitters::Model::GammaFunc Fitters::Model::InitLambda(int l, double s, double mu,
     }
     // Now with the Gamma defined, we return the Breit-Wirgner implementation (Lorentz formula)
     // where x = Ex, mean = Er and Gamma0 is the width at resonance energy (Gamma(Er) = Gamma0)
-    auto ret {[penetrability, s](double x, double mean, double Gamma0)
+    auto ret {[penetrability, s](double x, double mean, double Gamma0, double h)
               {
-                  if(x <= s)
+                  if(h <= 0) // evaluation at x
+                  {
+                      if(x <= s)
+                          return 0.0;
+                      double Gamma = Gamma0 * penetrability(x, mean);
+                      return Gamma * 0.159154943 / ((x - mean) * (x - mean) + Gamma * Gamma / 4);
+                  }
+                  // Average of the BW over the cell [x - h/2, x + h/2] of the FFT grid.
+                  // Analytic integral of the Lorentzian with Gamma evaluated at the cell centre:
+                  // the discrete sum of the FFT becomes an exact integral -> no ripple when Gamma ~ h
+                  double a {std::max(x - 0.5 * h, s)}; // nothing below threshold
+                  double b {x + 0.5 * h};
+                  if(b <= s)
                       return 0.0;
-                  double Gamma = Gamma0 * penetrability(x, mean);
-                  return Gamma * 0.159154943 / ((x - mean) * (x - mean) + Gamma * Gamma / 4);
+                  double Gamma {Gamma0 * penetrability(std::max(x, s + 1e-9), mean)};
+                  if(Gamma <= 0)
+                      return 0.0;
+                  return (std::atan(2 * (b - mean) / Gamma) - std::atan(2 * (a - mean) / Gamma)) / (TMath::Pi() * h);
               }};
     return ret;
 }
@@ -314,12 +330,16 @@ void Fitters::Model::InitOrUpdateBW(int vIdx, double mean, double Gamma0, double
 {
     if(!fBWs.count(vIdx))
     {
+        // Cell width of the FFT grid used by TF1Convolution: [xMin, xMax] sampled with N points
+        // (ROOT does NOT extend a finite range set with SetRange, checked numerically)
+        int n {fNConvolutionPoints > 0 ? fNConvolutionPoints : 10000}; // 10000 = ROOT default
+        double h {(xMax - xMin) / (n - 1)};
         // Create lambda for Breit-Wigner function compatible with TF1
-        auto bwLambda {[this, vIdx](double* x, double* p)
+        auto bwLambda {[this, vIdx, h](double* x, double* p)
                        {
                            double mean {p[0]};
                            double Gamma0 {p[1]};
-                           return this->fGammaFuncs.at(vIdx)(x[0], mean, Gamma0);
+                           return this->fGammaFuncs.at(vIdx)(x[0], mean, Gamma0, h);
                        }};
 
         // Create TF1 object (2 parameters: mean and Gamma0)
