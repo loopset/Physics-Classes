@@ -4,6 +4,10 @@
 cmake_minimum_required(VERSION 3.20 FATAL_ERROR) #minimum version of CMAKE required
 project(PhysicsClasses)
 
+if (NOT CMAKE_BUILD_TYPE OR CMAKE_BUILD_TYPE STREQUAL "")
+    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "" FORCE)
+endif()
+
 # stablish c++ version
 set(CMAKE_CXX_STANDARD 17) # same as ROOT built for Ubuntu
 set(CMAKE_CXX_STANDARD_REQUIRED TRUE) # force require this standard
